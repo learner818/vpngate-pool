@@ -1,0 +1,33 @@
+name: update-pool
+on:
+  schedule:
+    - cron: "47 0 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build JP/KR pool
+        run: |
+          git clone --depth 1 https://github.com/erick-hj010/vpngate-auto-sub.git /tmp/vg
+          cd /tmp/vg && python3 scripts/build_clash.py --country JP,KR --tcp-only --out vpngate-jp-kr.yaml
+          pip install -q pyyaml
+          python3 - <<'PYEOF'
+          import yaml,pathlib
+          gen=yaml.safe_load(open('/tmp/vg/vpngate-jp-kr.yaml'))
+          for cc in ('JP','KR'):
+              ps=[p for p in gen['proxies'] if p['name'].startswith(cc+'-')]
+              assert ps, cc
+              pathlib.Path(f"pool-{cc.lower()}-3669238c0c3c6ef1cf5195904316db67.yaml").write_text(yaml.safe_dump({'proxies':ps},allow_unicode=True,sort_keys=False,width=1000000))
+              print(cc,len(ps))
+          PYEOF
+      - name: Commit
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add pool-*.yaml
+          git diff --cached --quiet || git commit -m "update pool $(date -u +%F)"
+          git push
